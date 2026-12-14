@@ -72,7 +72,14 @@ wss.on('connection', function connection(ws, request) {
 
     ws.on('message', async function message(data) {
         // console.log(`WS Object: ${ws}`)
-        const parsedData = JSON.parse(data as unknown as string); // { type: "join_room", roomId: 1 }
+        // { type: "join_room", roomId: 1 }
+        let parsedData;
+
+        if( typeof data !== "string") {
+            parsedData = JSON.parse(data.toString()); 
+        } else {
+            parsedData = JSON.parse(data); 
+        }
 
         // TODO: check if the room really exists or not.
         if (parsedData.type === "join_room") {
@@ -100,7 +107,7 @@ wss.on('connection', function connection(ws, request) {
 
             await prisma.chat.create({
                 data: {
-                    roomId,
+                    roomId: Number(roomId),
                     message,
                     userId
                 }

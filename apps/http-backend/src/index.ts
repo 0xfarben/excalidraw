@@ -4,11 +4,12 @@ import bcrypt from "bcrypt";
 import {authMiddleWare} from "./middleware"
 import { HTTP_PORT, JWT_SECRET } from "@repo/backend-common/config"
 import { prisma } from "@repo/db/client";
-
+import cors from "cors";
 import { UserSignUpSchema, UserSignInSchema, CreateRoomSchema } from "@repo/common/types";
 
 const app = express();
 app.use(express.json());
+app.use(cors());
 
 app.get("/", (req, res) => {
     res.send('<h1>Hi there</h1>');
