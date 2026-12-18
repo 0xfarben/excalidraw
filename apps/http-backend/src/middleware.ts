@@ -12,15 +12,19 @@ export function authMiddleWare(req: Request, res: Response, next: NextFunction) 
         })
     }
 
-    const decoded = jwt.verify(token, JWT_SECRET);
+    try {
+        const decoded = jwt.verify(token, JWT_SECRET);
 
-    if ( decoded ) {
-        // @ts-ignore
-        req.userId = decoded.userId;
-        next();
-    } else {
-        return res.status(403).json({
-            message: "Unauthorized / Wrong JWT / JWT Expired"
-        })
+        if ( decoded && typeof decoded !== "string" ) {
+            // @ts-ignore
+            req.userId = decoded.userId;
+            return next();
+        }
+    } catch {
+        // Token invalid or expired
     }
+
+    return res.status(403).json({
+        message: "Unauthorized / Wrong JWT / JWT Expired"
+    })
 }

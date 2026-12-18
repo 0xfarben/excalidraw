@@ -1,10 +1,11 @@
 import express from "express";
-import jwt from "jsonwebtoken";
+import jwt, { type SignOptions } from "jsonwebtoken";
 import bcrypt from "bcrypt";
 import {authMiddleWare} from "./middleware"
-import { HTTP_PORT, JWT_SECRET } from "@repo/backend-common/config"
+import { HTTP_PORT, JWT_SECRET, JWT_EXPIRES_IN } from "@repo/backend-common/config"
 import { prisma } from "@repo/db/client";
 import cors from "cors";
+import { z } from "zod";
 import { UserSignUpSchema, UserSignInSchema, CreateRoomSchema } from "@repo/common/types";
 
 const app = express();
@@ -20,23 +21,16 @@ app.post("/signup", async (req, res) => {
 
     // Input Validation
     if ( !parsedData.success ) {
-        return res.json({
-            message: "Incorrect Inputs"
-        })
-    }
-
-    // check both the passwords
-    if ( parsedData.data.password !== parsedData.data.confirmPassword) {
-        return res.json({
-            message: "Password doesn't match"
-        })
+        return res.status(400).json({
+            message: "Incorrect Inputs",
+            errors: z.flattenError(parsedData.error).fieldErrors
+        });
     }
 
     // async fn. to save the user in database. && 
     // hash the password before saving to database
     // using bcrypt lib.
     const { name, email, password } = parsedData.data;
-    const normalizedEmail = email.trim().toLowerCase();
     try {
         // hash the password
         const saltRounds = 12;
@@ -46,7 +40,7 @@ app.post("/signup", async (req, res) => {
         const user = await prisma.user.create({
             data: {
                 name: name.trim(),
-                email: normalizedEmail,
+                email,
                 password: hashPassword
             }
         });
@@ -77,7 +71,7 @@ app.post("/signin", async (req, res) => {
     if ( !parsedData.success ) {
         return res.status(400).json({
             message: "Incorrect Inputs",
-            errors: parsedData.error
+            errors: z.flattenError(parsedData.error).fieldErrors
         });
     }
 
@@ -85,13 +79,13 @@ app.post("/signin", async (req, res) => {
         // Before any checks, see whether the current email exists in DB or not
         const user = await prisma.user.findFirst({
             where: {
-                email: parsedData.data.email.trim().toLowerCase()
+                email: parsedData.data.email
             }
         });
 
         if (!user) {
             return res.status(403).json({
-                message: `The user with E-mail ${parsedData.data.email.trim().toLowerCase()} doesn't exist. Please Sign Up`
+                message: `The user with E-mail ${parsedData.data.email} doesn't exist. Please Sign Up`
             });
         }
 
@@ -110,7 +104,7 @@ app.post("/signin", async (req, res) => {
                 userId: user.id, 
                 email: user.email 
             }
-        , JWT_SECRET );
+        , JWT_SECRET, { expiresIn: JWT_EXPIRES_IN } as SignOptions);
 
         return res.json({
             jwt: token

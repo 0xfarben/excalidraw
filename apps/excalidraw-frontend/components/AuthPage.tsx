@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { type SubmitEvent, useState } from "react";
 import {
   ArrowRight,
   Eye,
@@ -20,6 +20,11 @@ import { Footer } from "@repo/ui/components/footer";
 import { Input } from "@repo/ui/components/input";
 import { Navbar } from "@repo/ui/components/navbar";
 import Link from "next/link";
+import axios from "axios";
+import { BACKEND_URL } from "@/config";
+import { UserSignUpSchema, UserSignInSchema } from "@repo/common/types";
+import { useRouter } from "next/navigation";
+import { z } from "zod";
 
 const navLinks = [
   { label: "Features", href: "/#features" },
@@ -37,38 +42,92 @@ interface AuthPageProps {
 }
 
 export function AuthPage({ isSignin, onSubmit }: AuthPageProps) {
+  const router = useRouter();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  
   const [errors, setErrors] = useState<{
     name?: string;
     email?: string;
     password?: string;
+    confirmPassword?: string;
   }>({});
 
-  const handleSubmit = (e: FormEvent) => {
+  const [formError, setFormError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const applyFieldErrors = ( fieldErrors: Record<string, string[] | undefined>) => {
+    setErrors({
+      name: fieldErrors.name?.[0],
+      email: fieldErrors.email?.[0],
+      password: fieldErrors.password?.[0],
+      confirmPassword: fieldErrors.confirmPassword?.[0]
+    })
+  }
+
+  const handleSubmit = async (e: SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
+    setFormError(null);
 
-    const nextErrors: typeof errors = {};
-    if (!isSignin && !name.trim()) {
-      nextErrors.name = "Please enter your name.";
-    }
-    if (!email.trim() || !email.includes("@")) {
-      nextErrors.email = "Please enter a valid email address.";
-    }
-    if (password.length < 6) {
-      nextErrors.password = "Password must be at least 6 characters.";
-    }
+    // Client Side Validation using Shared Zod Schema
+    const payload = isSignin 
+      ? { email, password}
+      : { name, email, password, confirmPassword };
 
-    setErrors(nextErrors);
-    if (Object.keys(nextErrors).length > 0) return;
+    const schema = isSignin ? UserSignInSchema : UserSignUpSchema;
 
-    onSubmit?.({
-      ...(isSignin ? {} : { name: name.trim() }),
-      email: email.trim(),
-      password,
-    });
+    const result = schema.safeParse(payload);
+
+    if(!result.success) {
+      const fieldErrors = z.flattenError(result.error).fieldErrors;
+      applyFieldErrors(fieldErrors);
+    }
+    setErrors({});
+    setIsSubmitting(true);
+
+    try{
+      if (isSignin) {
+        const response = await axios.post(`${BACKEND_URL}/signin`, result.data);
+        localStorage.setItem("token", response.data.jwt);
+        router.push("/dashboard");
+      } else {
+        await axios.post(`${BACKEND_URL}/signup`, result.data);
+        router.push("/signin");
+      }
+    } catch(err) {
+      // handle BE Errors
+      if ( axios.isAxiosError(err)) {
+        const data = err.response?.data;
+
+        if(data?.errors && typeof data.errors === 'object') {
+          applyFieldErrors(data.errors);
+
+          const hasFieldError = Object.values(data.errors).some(
+            (v) => Array.isArray(v) && v.length > 0
+          );
+
+          if( !hasFieldError ) {
+            setFormError(data?.message ?? "Something went wrong.")
+          }
+
+        } else if (err.response?.status === 409 && data?.message) {
+          setErrors( (prev) => ({ ...prev, email: data.message }));
+        } else {
+          setFormError(
+            data?.message ?? "Something went wrong. Please try again."
+          );
+        }
+        
+      } else {
+        setFormError("Network Error. Please try agian.");
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -110,6 +169,7 @@ export function AuthPage({ isSignin, onSubmit }: AuthPageProps) {
         </div>
 
         <Card className="w-full max-w-md bg-white p-6 shadow-[0_12px_30px_rgba(45,105,160,0.08)] sm:p-8">
+
           <form onSubmit={handleSubmit} noValidate className="space-y-4">
             {!isSignin && (
               <Input
@@ -157,6 +217,34 @@ export function AuthPage({ isSignin, onSubmit }: AuthPageProps) {
                 )}
               </button>
             </div>
+
+            {/* confirm password */}
+            {!isSignin && 
+            <div className="relative">
+              <Input
+                label="Confirm Password"
+                type={showConfirmPassword ? "text" : "password"}
+                placeholder="••••••••"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                leftIcon={<Lock className="h-4 w-4" />}
+                error={errors.confirmPassword}
+                className="pr-10"
+              />
+              <button
+                type="button"
+                aria-label={showConfirmPassword ? "Hide password" : "Show password"}
+                onClick={() => setShowConfirmPassword((prev) => !prev)}
+                className="absolute right-3 top-[38px] text-[#697784] transition-colors hover:text-[#2463eb]"
+              >
+                {showConfirmPassword ? (
+                  <EyeOff className="h-4 w-4" />
+                ) : (
+                  <Eye className="h-4 w-4" />
+                )}
+              </button>
+            </div>
+            }
 
             {isSignin && (
               <div className="flex justify-end">

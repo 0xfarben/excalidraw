@@ -21,22 +21,10 @@ export async function initDraw(canvas: HTMLCanvasElement, roomId: string, socket
     const existingShapes : Shape[] = await getExistingShapes(roomId);
     // console.log(existingShapes);
     if ( !ctx) {
-        return;
+        return () => {};
     }
 
-    // socket.onmessage = (event) => {
-    //     const message = JSON.parse(event.data);
-
-    //     if ( message.type == "chat" ) {
-
-    //         const parsedShape = JSON.parse(message.message);
-    //         console.log(parsedShape)
-    //         existingShapes.push(parsedShape);
-    //         clearCanvas(existingShapes, canvas, ctx);
-    //     }
-    // }
-
-    socket.onmessage = (event) => {
+    const handleSocketMessage = (event: MessageEvent) => {
         const message = JSON.parse(event.data);
 
         if (message.type === "chat") {
@@ -49,31 +37,56 @@ export async function initDraw(canvas: HTMLCanvasElement, roomId: string, socket
             }
         }
     };
-    
-    clearCanvas(existingShapes, canvas, ctx);
-    // make the canvas black color
-    // ctx.fillStyle = "rgb(19, 15, 15)";
-    // ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    socket.onmessage = handleSocketMessage;
+
+    const resizeCanvas = () => {
+        const rect = canvas.getBoundingClientRect();
+        const dpr = window.devicePixelRatio || 1;
+
+        canvas.width = Math.max(1, Math.round(rect.width * dpr));
+        canvas.height = Math.max(1, Math.round(rect.height * dpr));
+
+        // Draw in CSS pixels; the transform scales to the device pixel buffer.
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        clearCanvas(existingShapes, canvas, ctx);
+    };
+
+    // So resizing the window keeps the canvas full-screen and preserves all drawn shapes.
+    resizeCanvas();
+    window.addEventListener("resize", resizeCanvas);
 
     let clicked = false;
     let startX = 0;
     let startY = 0;
 
+    function getCanvasPoint(e: MouseEvent) {
+        const rect = canvas.getBoundingClientRect();
+        // - e.clientX/Y are relative to the browser viewport.
+        // - Canvas drawing coordinates are relative to the canvas’s top-left corner.
+        return {
+            x: e.clientX - rect.left,
+            y: e.clientY - rect.top,
+        };
+    }
+
     // Flow :  MouseDown -> MouseMove -> MouseUp
 
-    canvas.addEventListener("mousedown", (e) => {
+    const handleMouseDown = (e: MouseEvent) => {
         clicked = true;
-        console.log("down x - " + e.clientX);
-        console.log("down y - " + e.clientY);
+        const point = getCanvasPoint(e);
+        console.log("down x - " + point.x);
+        console.log("down y - " + point.y);
 
-        startX = e.clientX
-        startY = e.clientY
-    });
-    
-    canvas.addEventListener("mouseup", (e) => {
+        startX = point.x
+        startY = point.y
+    };
+
+    const handleMouseUp = (e: MouseEvent) => {
         clicked = false;
-        const width = e.clientX - startX;
-        const height = e.clientY - startY;
+        const point = getCanvasPoint(e);
+        const width = point.x - startX;
+        const height = point.y - startY;
 
         // Prevent 0x0 shapes
         if (Math.abs(width) < 2 && Math.abs(height) < 2) {
@@ -94,34 +107,55 @@ export async function initDraw(canvas: HTMLCanvasElement, roomId: string, socket
 
         existingShapes.push(shape);
 
-        socket.send(JSON.stringify({
-            type: "chat",
-            message: JSON.stringify({ shape }),
-            roomId
-        }));
-    });
+        if (socket.readyState === WebSocket.OPEN) {
+            socket.send(JSON.stringify({
+                type: "chat",
+                message: JSON.stringify({ shape }),
+                roomId
+            }));
+        }
+    };
 
-    canvas.addEventListener("mousemove", (e) => {
+    const handleMouseMove = (e: MouseEvent) => {
         if ( clicked ) {
-            const width = e.clientX - startX;
-            const height = e.clientY - startY;
-        
+            const point = getCanvasPoint(e);
+            const width = point.x - startX;
+            const height = point.y - startY;
+
             clearCanvas(existingShapes, canvas, ctx); 
 
             ctx.strokeStyle = "rgb(255, 255, 255)";
             ctx.strokeRect(startX, startY, width, height);
         }
-    })
-             
+    };
+
+    canvas.addEventListener("mousedown", handleMouseDown);
+    canvas.addEventListener("mouseup", handleMouseUp);
+    canvas.addEventListener("mousemove", handleMouseMove);
+
+    return () => {
+        canvas.removeEventListener("mousedown", handleMouseDown);
+        canvas.removeEventListener("mouseup", handleMouseUp);
+        canvas.removeEventListener("mousemove", handleMouseMove);
+
+        window.removeEventListener("resize", resizeCanvas);
+
+        if (socket.onmessage === handleSocketMessage) {
+            socket.onmessage = null;
+        }
+    };
 }
 
 function clearCanvas(existingShapes: Shape[], canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D) {
-
+    ctx.save();
+    // Clear/fill the full bitmap regardless of any DPR transform.
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.fillStyle = "rgb(19, 15, 15)";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.restore();
 
-    // render all exisiting shapes.
+    // render all exisiting shapes from the DB.
     existingShapes.map( (shape) => {
         // console.log(shape);
         if (shape.type == "rect" ) {

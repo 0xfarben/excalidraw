@@ -94,15 +94,15 @@ export default function Home() {
         actions={
           <>
             <Button
-              href="#signin"
+              href="/signin"
               variant="ghost"
               size="sm"
               className="hidden sm:inline-flex"
             >
               Sign in
             </Button>
-            <Button id="editor" href="#features" variant="primary" size="sm">
-              Open editor <ArrowRight className="h-4 w-4" />
+            <Button id="editor" href="/dashboard" variant="primary" size="sm">
+              Dashboard <ArrowRight className="h-4 w-4" />
             </Button>
           </>
         }
