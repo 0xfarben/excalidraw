@@ -4,6 +4,9 @@ import { WS_URL, JWT_TOKEN } from "@/config";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Canvas } from "./Canvas";
+import { Button } from "@repo/ui/components/button";
+import { IconButton } from "./IconButton";
+import { Circle, Minus, Pencil, PencilLineIcon, RectangleHorizontalIcon } from "lucide-react";
 
 // Client-side JWT for local development only.
 // Do NOT import @repo/backend-common here: it runs dotenv and exposes server secrets to the browser bundle.
@@ -40,10 +43,19 @@ function isJwtValid(token: string): boolean {
     }
 }
 
+type Shape = "rect" | "circle" | "pencil" | "line";
+
 export function RoomCanvas({ roomId }: { roomId: string }) {
     const router = useRouter();
     const [socket, setSocket] = useState<WebSocket | null>(null);
     const [status, setStatus] = useState<ConnectionStatus>("connecting");
+
+    const [selectedTool, setSelectedTool] = useState<Shape>("pencil");
+
+    useEffect( () => {
+        // @ts-ignore
+        window.selectedTool = selectedTool;
+    }, [selectedTool])
 
     useEffect(() => {
         const token = HARDCODED_JWT;
@@ -105,6 +117,39 @@ export function RoomCanvas({ roomId }: { roomId: string }) {
     }
 
     return (
-        <Canvas roomId={roomId} socket={socket} />
+        <div className="flex">
+            <Canvas roomId={roomId} socket={socket} />
+            <TopBar selectedTool={selectedTool} setSelectedTool={setSelectedTool} />
+        </div>
+    );
+}
+
+function TopBar({ selectedTool, setSelectedTool }: {
+    selectedTool: Shape,
+    setSelectedTool: (s: Shape) => void
+}) {
+    return (
+        <div className="fixed top-2 left-1/2 -translate-x-1/2 z-10 flex items-center gap-1 rounded-lg border border-gray-600 bg-neutral-900/90 px-2 py-1.5 backdrop-blur">
+            <IconButton
+                icon={<PencilLineIcon />}
+                activated={selectedTool == "pencil"}
+                onClick={() => setSelectedTool("pencil")}
+            />
+            <IconButton
+                icon={<Minus />}
+                activated={selectedTool == "line"}
+                onClick={() => setSelectedTool("line")}
+            />
+            <IconButton
+                icon={<RectangleHorizontalIcon />}
+                activated={selectedTool == "rect"}
+                onClick={() => setSelectedTool("rect")}
+            />
+            <IconButton
+                icon={<Circle />}
+                activated={selectedTool == "circle"}
+                onClick={() => setSelectedTool("circle")}
+            />
+        </div>
     );
 }

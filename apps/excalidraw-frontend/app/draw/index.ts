@@ -1,17 +1,33 @@
 import axios from "axios";
 import { BACKEND_URL } from "@/config";
 
-type Shape = {
-    type: 'rect',
+type PencilPoints = {
     x: number,
-    y: number,
-    width: number,
+    y: number
+}
+
+type Shape = {
+    type: 'rect';
+    x: number;
+    y: number;
+    width: number;
     height: number
 } | {
-    type: 'circle',
-    centerX: number,
-    centerY: number,
-    radius : number,
+    type: 'circle';
+    centerX: number;
+    centerY: number;
+    radius : number;
+} | {
+    type: 'line';
+    startX: number;
+    startY: number;
+    endX: number;
+    endY: number;
+} | {
+    type: 'pencil',
+    startX: number,
+    startY: number,
+    points: PencilPoints[]
 }
 
 export async function initDraw(canvas: HTMLCanvasElement, roomId: string, socket: WebSocket) {
@@ -57,8 +73,11 @@ export async function initDraw(canvas: HTMLCanvasElement, roomId: string, socket
     window.addEventListener("resize", resizeCanvas);
 
     let clicked = false;
+    let drawing = false;
     let startX = 0;
     let startY = 0;
+    let currentX : number, currentY : number = 0;
+    let points: PencilPoints[] = [];
 
     function getCanvasPoint(e: MouseEvent) {
         const rect = canvas.getBoundingClientRect();
@@ -70,41 +89,98 @@ export async function initDraw(canvas: HTMLCanvasElement, roomId: string, socket
         };
     }
 
-    // Flow :  MouseDown -> MouseMove -> MouseUp
+    // Flow :  MouseDown -> MouseMove -> MouseUp //
 
     const handleMouseDown = (e: MouseEvent) => {
         clicked = true;
-        const point = getCanvasPoint(e);
-        console.log("down x - " + point.x);
-        console.log("down y - " + point.y);
 
+        // @ts-ignore
+        const selectedTool = window.selectedTool;
+
+        const point = getCanvasPoint(e);
         startX = point.x
         startY = point.y
+
+        console.log("down x - " + startX);
+        console.log("down y - " + startY);
+
+        if (selectedTool === 'pencil') {
+            drawing = true;
+            points = [
+                {x: point.x, y: point.y }
+            ];
+        }
     };
 
     const handleMouseUp = (e: MouseEvent) => {
         clicked = false;
+        // @ts-ignore
+        const selectedTool = window.selectedTool;
+
         const point = getCanvasPoint(e);
         const width = point.x - startX;
         const height = point.y - startY;
 
         // Prevent 0x0 shapes
-        if (Math.abs(width) < 2 && Math.abs(height) < 2) {
-            clearCanvas(existingShapes, canvas, ctx);
-            return;
+        if( selectedTool !== 'pencil') {
+            if (Math.abs(width) < 2 && Math.abs(height) < 2) {
+                console.log('Inside 0x0 block');
+                clearCanvas(existingShapes, canvas, ctx);
+                return;
+            }
         }
 
-        console.log('Width: ', width);
-        console.log('heigth: ', height);
+        let shape: Shape | null = null;
 
-        const shape: Shape = {
-            type: 'rect',
-            x: startX,
-            y: startY,
-            width,
-            height
-        };
+        if (selectedTool === 'rect') {
+            shape = {
+                type: 'rect',
+                x: startX,
+                y: startY,
+                width,
+                height
+            };
+        } else if ( selectedTool === 'circle') {
+            shape = {
+                type: 'circle',
+                radius: Math.max(Math.abs(width), Math.abs(height)) / 2,
+                centerX: startX + width / 2,
+                centerY: startY + height / 2,
+            };
+        } else if ( selectedTool === 'line') {
+            shape = {
+                type: 'line',
+                startX,
+                startY,
+                endX: point.x,
+                endY: point.y
+            };
+        } else if (selectedTool === 'pencil') {
+            drawing = false;
 
+            // below 2 lines are used due to TypeScript complaining:
+            // 'points' is 'undefined.
+            const firstPoint = points[0];
+            if (points.length < 2 || !firstPoint) {
+                points = [];
+                clearCanvas(existingShapes, canvas, ctx);
+                return;
+            }
+
+            shape = {
+                type: 'pencil',
+                startX: firstPoint.x,
+                startY: firstPoint.y,
+                points: [...points]
+            };
+
+            points = [];
+        }
+
+        
+        if( !shape ) {
+            return;
+        }
         existingShapes.push(shape);
 
         if (socket.readyState === WebSocket.OPEN) {
@@ -117,6 +193,8 @@ export async function initDraw(canvas: HTMLCanvasElement, roomId: string, socket
     };
 
     const handleMouseMove = (e: MouseEvent) => {
+        // @ts-ignore
+        const selectedTool = window.selectedTool;
         if ( clicked ) {
             const point = getCanvasPoint(e);
             const width = point.x - startX;
@@ -124,9 +202,70 @@ export async function initDraw(canvas: HTMLCanvasElement, roomId: string, socket
 
             clearCanvas(existingShapes, canvas, ctx); 
 
-            ctx.strokeStyle = "rgb(255, 255, 255)";
-            ctx.strokeRect(startX, startY, width, height);
+            // ctx.strokeStyle = "rgb(255, 255, 255)";
+            if (selectedTool === 'rect') {
+                console.log('rect preview');
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+                ctx.lineWidth = 2;
+                ctx.strokeStyle = "rgb(255, 255, 255)";
+                ctx.strokeRect(startX, startY, width, height);
+            } else if (selectedTool === 'circle'){
+                console.log('rect preview')
+                const radius = Math.max(Math.abs(width), Math.abs(height)) / 2;
+                const centerX = startX + width / 2;
+                const centerY = startY + height / 2;
+
+                ctx.beginPath();
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+                ctx.lineWidth = 2;
+                ctx.arc(centerX, centerY, radius, 0, Math.PI * 2);
+                ctx.stroke();
+            } else if (selectedTool === 'line'){
+                console.log('line preview');
+                ctx.beginPath();
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+                ctx.lineWidth = 2;
+                ctx.moveTo(startX, startY);
+                ctx.lineTo(point.x, point.y);
+                ctx.stroke();
+            } else if (selectedTool === 'pencil') {
+                if (!drawing) return;
+                const { x, y } = point;
+                
+                // below 2 lines are used due to TypeScript complaining:
+                // 'points' is 'undefined.
+                const firstPoint = points[0];
+                if (!firstPoint) return;
+
+                points.push({ x, y });
+
+                ctx.beginPath();
+                ctx.strokeStyle = "rgb(255, 255, 255)";
+                ctx.lineCap = "round";
+                ctx.lineJoin = "round";
+                ctx.lineWidth = 2;
+
+                ctx.moveTo(firstPoint.x, firstPoint.y);
+                for (let i = 1; i < points.length; i++) {
+                    const pt = points[i];
+                    if (pt) {
+                        ctx.lineTo(pt.x, pt.y);
+                    }
+                }
+                ctx.stroke();
+            }
+            
         }
+
+        // # todos : 
+        // implement cleanup functions [✅DONE]
+        // completed pencil [✅DONE]
+        // add panning zooming functionalities. [❓TODO]
+        // fix the window.selectedTool.  [❓TODO]
+        
     };
 
     canvas.addEventListener("mousedown", handleMouseDown);
@@ -156,11 +295,48 @@ function clearCanvas(existingShapes: Shape[], canvas: HTMLCanvasElement, ctx: Ca
     ctx.restore();
 
     // render all exisiting shapes from the DB.
+    ctx.strokeStyle = "rgb(255, 255, 255)";
+
     existingShapes.map( (shape) => {
-        // console.log(shape);
         if (shape.type == "rect" ) {
-            ctx.strokeStyle = "rgb(255, 255, 255)";
             ctx.strokeRect(shape.x, shape.y, shape.width, shape.height);
+        }
+        else if( shape.type === 'circle') {
+            ctx.beginPath();
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.lineWidth = 2;
+            ctx.arc(shape.centerX, shape.centerY, shape.radius, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.closePath();
+        } else if ( shape.type === 'line') {
+            ctx.beginPath();
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.lineWidth = 2;
+            ctx.moveTo(shape.startX, shape.startY);
+            ctx.lineTo(shape.endX, shape.endY);
+            ctx.stroke();
+        } else if (shape.type === 'pencil') {
+            if (shape.points.length === 0) return;
+            ctx.beginPath();
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.lineWidth = 2;
+            
+            // below 2 lines are used due to TypeScript complaining:
+            // 'shape.points' is 'undefined.
+            // another way to fix: points[0]! ; but this is not the best way.
+            const firstPoint = shape.points[0];
+            if (!firstPoint) return;
+
+            ctx.moveTo(firstPoint.x, firstPoint.y);
+
+            for (let i = 1; i < shape.points.length; i++) {
+                const pt = shape.points[i];
+                if (pt) ctx.lineTo(pt.x, pt.y);
+            }
+            ctx.stroke();
         }
     })
 }
@@ -179,8 +355,3 @@ async function getExistingShapes(roomId: string) {
     // console.log(shapes);
     return shapes;
 }
-
-// for future:
-// so for dot (.) implementation
-// check if height && width is == 0
-// then push the dot to the DB
